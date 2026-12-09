@@ -133,9 +133,9 @@ textarea.patientInput.patientTextArea {
   resize: none;
 }
 .notesTextArea::placeholder { color: #000000; font-weight: 400; }
-/* Bold only for AMB service trips */
-.tripTable tr.amb .notesTextArea,
-.tripTable tr.amb .notesTextArea::placeholder { font-weight: 800; }
+/* AMB trips only: different text color in the Notes column */
+.tripTable tr.amb .notesTextArea { color: #780404; }
+.tripTable tr.amb .notesTextArea::placeholder { color: #ff0000; }
 .tripDetailsInput {
   height: 24px; max-height: 24px;
   resize: none; overflow: auto;
@@ -206,7 +206,6 @@ textarea.patientInput.patientTextArea {
   font-size: 16px; font-weight: 800; text-align: center;
   cursor: pointer;
 }
-.driverNameBtn { touch-action: none; }
 .driverNameBtn:hover { background: #eef6ff; filter: none; }
 .driverNoteInput {
   width: 100%; height: 100%; min-height: 28px;
@@ -275,10 +274,7 @@ textarea.patientInput.patientTextArea {
 .driverColResizer:active, .driverRowResizer:active, .colResizer:active {
   background: #93c5fd;
 }
-.tripTable th, .driverTable th { cursor: grab; }
-.tripTable th.colDragging, .driverTable th.colDragging { cursor: grabbing; opacity: .7; }
-.tripTable th.colDropTarget, .driverTable th.colDropTarget { background: #dbeafe; }
-body.resizingCol, body.resizingRow, body.draggingCol { user-select: none; touch-action: none; }
+body.resizingCol, body.resizingRow { user-select: none; touch-action: none; }
 @media (pointer: coarse) {
   .driverColResizer, .colResizer { width: 22px; background: rgba(147,197,253,.35); }
   .driverRowResizer { height: 18px; background: rgba(147,197,253,.35); }
@@ -309,7 +305,7 @@ body.resizingCol, body.resizingRow, body.draggingCol { user-select: none; touch-
 .tripTable td:last-child { overflow: visible; }
 .tripTable tr.tripMenuOpen { position: relative; z-index: 50; }
 /* Notes cell for trips going to/from a city other than Bakersfield */
-.tripTable td.outTownNotes { background: #faf6e1; }
+.tripTable td.outTownNotes { background: #f3fffa; }
 .colResizer {
   position: absolute; right: 0; top: 0; width: 8px; height: 100%;
   cursor: col-resize;
@@ -317,13 +313,65 @@ body.resizingCol, body.resizingRow, body.draggingCol { user-select: none; touch-
 .colResizer:hover { background: #93c5fd; }
 body.resizingCol, body.resizingRow { user-select: none; }
 
+/* Trip row height = number of visible detail lines.
+   Change --detail-lines (e.g. 3) to show more lines per row. */
+.tripTable {
+  --detail-lines: 2;
+  --trip-row-h: calc(var(--detail-lines) * 16px + 4px);
+}
+/* Make every cell in a trip row the same height as the details box */
+.tripTable .driverSelect, .tripTable .statusSelect, .tripTable .timeSelect,
+.tripTable .notesTextArea, .tripTable .patientInput { height: var(--trip-row-h); }
+.tripTable .notesTextArea, .tripTable .patientInput {
+  padding-top: calc((var(--trip-row-h) - 20px) / 2);
+}
+
 .driverAssignCell { display: flex; height: 24px; align-items: stretch; }
 .driverAssignCell select { width: 100%; height: 24px; font-weight: 600; }
+.tripTable .driverAssignCell,
+.tripTable .driverAssignCell select { height: var(--trip-row-h); }
 
 .tripDetailCell {
-  position: relative; height: 24px; padding-right: 26px;
+  position: relative; min-height: 24px; padding-right: 26px;
+  display: flex; align-items: center;
 }
-.tripDetailCell .tripDetailsInput { width: calc(100% - 2px); padding-right: 24px; }
+/* Details text wraps onto several lines; scroll up/down inside the box to read it all */
+.tripDetailCell .tripDetailsInput {
+  flex: 1; width: auto; min-width: 0; padding-right: 4px;
+  height: var(--trip-row-h); max-height: none;
+  line-height: 16px;
+  white-space: pre-wrap; word-break: break-word;
+  overflow-y: auto; overflow-x: hidden;
+  scrollbar-width: thin;
+}
+.tripDetailCell .tripDetailsInput::-webkit-scrollbar { display: block; width: 6px; }
+.tripDetailCell .tripDetailsInput::-webkit-scrollbar-thumb { background: #94a3b8; border-radius: 3px; }
+/* Added date (PST) shown at the end of Trip Details, just before the ▾ button */
+.tripAddedAt {
+  flex: 0 0 auto; align-self: stretch;
+  display: flex; align-items: center;
+  padding: 0 6px;
+  font-size: 11px; font-weight: 700; color: #6b21a8;
+  white-space: nowrap;
+  border-left: 1px solid #e0e0e0; cursor: default;
+}
+
+/* Hover popup with the full trip details */
+.tripDetailPopup {
+  display: none; position: fixed; z-index: 10000;
+  max-width: min(640px, 92vw); max-height: 60vh; overflow: hidden;
+  background: #111827; color: #f9fafb;
+  border-radius: 8px; padding: 8px 10px;
+  box-shadow: 0 10px 24px rgba(0,0,0,.35);
+  font-size: 13px; line-height: 1.45;
+  pointer-events: none;
+}
+.tripDetailPopupText { white-space: pre-wrap; word-break: break-word; }
+.tripDetailPopupMeta {
+  margin-top: 6px; padding-top: 6px;
+  border-top: 1px solid #374151;
+  font-size: 11px; color: #c4b5fd;
+}
 .tripActionWrap { position: absolute; right: 2px; top: 1px; z-index: 20; }
 .tripActionBtn {
   width: 22px; height: 20px; padding: 0;

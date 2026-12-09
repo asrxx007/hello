@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>hello</title>
+  <title>Today</title>
   <link rel="stylesheet" href="style.css" />
   <script src="https://cdn.jsdelivr.net/npm/papaparse@5.4.1/papaparse.min.js"></script>
   <script src="https://www.gstatic.com/firebasejs/10.14.1/firebase-app-compat.js"></script>
@@ -12,7 +12,7 @@
 </head>
 <body>
   <div class="top">
-    <h2>Hallo</h2>
+    <h2>Today</h2>
     <div class="searchWrap">
       <span class="searchBox">
         <input id="quickSearch" placeholder="Search anything ( / )" title="Press / or Ctrl+K to search" oninput="setQuickSearch(this.value)" />
@@ -22,9 +22,8 @@
     <div class="topButtons">
       <div class="summary">
         <span>Total: <b id="totalTrips">0</b></span>
-        <span>No Driver: <b id="unassignedCount">0</b></span>
         <span>Done: <b id="doneCount">0</b></span>
-        <span>Cancelled: <b id="cancelledCount">0</b></span>
+        <span>Cancel: <b id="cancelledCount">0</b></span>
       </div>
       <div class="timeRow">
         <span>India: <b id="indiaTime">--</b></span>
@@ -106,7 +105,7 @@
             <th data-col="driver">Driver</th>
             <th data-col="status">Status</th>
             <th data-col="pickup">Pickup</th>
-            <th data-col="notes">Notes</th>
+            <th data-col="notes">City</th>
             <th data-col="name">Name</th>
             <th data-col="details">Trip Details</th>
           </tr>

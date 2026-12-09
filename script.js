@@ -16,8 +16,11 @@ const DEFAULT_DRIVERS = [
   { name: "Sharan", note: "" },
   { name: "Sandhu", note: "" },
   { name: "Jagdip", note: "" },
-  { name: "Jashan", note: "" },
   { name: "Bobby", note: "" },
+  { name: "Nav", note: "" },
+  { name: "Jashan", note: "" },
+  { name: "Akash", note: "" },
+  { name: "Nav", note: "" },
   { name: "Love", note: "" },
   { name: "xxx", note: "" },
   { name: "zzz", note: "" },
@@ -27,8 +30,8 @@ const DEFAULT_DRIVERS = [
   { name: "Gurmindr", note: "" },
   { name: "Jass", note: "" },
   { name: "Gurjeet", note: "" },
-  { name: "Akash", note: "" },
   { name: "Inder", note: "" },
+  { name: "Gurprit", note: "" },
 ];
 
 let TAB_ID = sessionStorage.getItem("dispatch_tab_id");
@@ -170,8 +173,31 @@ function logoutFirebase() {
   if (auth) auth.signOut();
 }
 
+/** Format the "added" timestamp (epoch ms) as a Pacific-time date only, e.g. "Oct 18" */
+function formatAddedAtShort(ms) {
+  if (!ms) return "--";
+  const d = new Date(ms);
+  if (isNaN(d)) return "--";
+  return d.toLocaleDateString("en-US", {
+    timeZone: "America/Los_Angeles",
+    month: "short", day: "numeric"
+  });
+}
+function formatAddedAtFull(ms) {
+  if (!ms) return "Added date unknown (trip was created before date tracking)";
+  const d = new Date(ms);
+  if (isNaN(d)) return "Added date unknown";
+  return "Added: " + d.toLocaleString("en-US", {
+    timeZone: "America/Los_Angeles",
+    year: "numeric", month: "short", day: "numeric",
+    hour: "numeric", minute: "2-digit", hour12: true,
+    timeZoneName: "short"
+  });
+}
+
 function tripToFirestore(t) {
   return {
+    addedAt: t.addedAt || null,
     raw: t.raw || "",
     pickupTime: t.pickupTime || "ASAP",
     pickupStatus: t.pickupStatus || "UNASSIGNED",
@@ -190,6 +216,7 @@ function tripToFirestore(t) {
 function firestoreToTrip(id, data) {
   return {
     id,
+    addedAt: typeof data.addedAt === "number" ? data.addedAt : null,
     raw: data.raw || "",
     pickupTime: data.pickupTime || "ASAP",
     pickupStatus: data.pickupStatus || "UNASSIGNED",
@@ -554,6 +581,7 @@ drivers = drivers.map(normalizeDriver);
 
 trips = trips.map(t => ({
   id: t.id || makeId(),
+  addedAt: typeof t.addedAt === "number" ? t.addedAt : null,
   raw: t.raw || "",
   pickupTime: normalizeTime(t.pickupTime || "") || "ASAP",
   pickupStatus: t.pickupStatus || "UNASSIGNED",
@@ -877,6 +905,7 @@ function parseTrip(raw, pickupDriver = "", returnDriver = "", pickupTime = "", r
 
   return {
     id: makeId(),
+    addedAt: Date.now(),
     raw,
     pickupDriver,
     returnDriver,
@@ -932,21 +961,37 @@ function getTripCities(raw) {
   return { pickupCity: pu, dropCity: du };
 }
 
+// Short display names for the City column / driver board (display only;
+// highlighting and "local" checks still use the full city names).
+const CITY_SHORT_NAMES = {
+  "bakersfield": "BK",
+  "los angeles": "LA",
+  "california city": "CA City"
+};
+function shortCity(name) {
+  const key = String(name || "").trim().toLowerCase();
+  return CITY_SHORT_NAMES[key] || name;
+}
+
 function detectTripRoute(raw) {
   const { pickupCity, dropCity } = getTripCities(raw);
   if (pickupCity && dropCity) {
-    return pickupCity.toLowerCase() === dropCity.toLowerCase() ? `${pickupCity} local` : `${pickupCity} to ${dropCity}`;
+    return pickupCity.toLowerCase() === dropCity.toLowerCase()
+      ? `${shortCity(pickupCity)} local`
+      : `${shortCity(pickupCity)} to ${shortCity(dropCity)}`;
   }
-  return pickupCity || dropCity || "";
+  return shortCity(pickupCity || dropCity || "");
 }
 
 function detectTripRouteByLeg(raw, leg) {
   const { pickupCity, dropCity } = getTripCities(raw);
   if (pickupCity && dropCity) {
-    if (pickupCity.toLowerCase() === dropCity.toLowerCase()) return `${pickupCity} local`;
-    return leg === "return" ? `${dropCity} --- ${pickupCity}` : `${pickupCity} --- ${dropCity}`;
+    if (pickupCity.toLowerCase() === dropCity.toLowerCase()) return `${shortCity(pickupCity)} local`;
+    return leg === "return"
+      ? `${shortCity(dropCity)} --- ${shortCity(pickupCity)}`
+      : `${shortCity(pickupCity)} --- ${shortCity(dropCity)}`;
   }
-  return pickupCity || dropCity || "";
+  return shortCity(pickupCity || dropCity || "");
 }
 
 function assignTripToDriver(driverName, tripId, leg) {
@@ -1362,14 +1407,7 @@ const TRIP_COL_DEFAULT = ["driver", "status", "pickup", "notes", "name", "detail
 const TRIP_COL_WIDTH_DEFAULT = { driver: 90, status: 60, pickup: 85, notes: 100, name: 100, details: 720 };
 
 function getTripColOrder() {
-  const saved = tabGet("trip_col_order", null);
-  if (!Array.isArray(saved) || !saved.length) return TRIP_COL_DEFAULT.slice();
-  const next = saved.filter(k => TRIP_COL_DEFAULT.includes(k));
-  TRIP_COL_DEFAULT.forEach(k => { if (!next.includes(k)) next.push(k); });
-  return next;
-}
-function setTripColOrder(order) {
-  tabSet("trip_col_order", order);
+  return TRIP_COL_DEFAULT.slice();
 }
 
 function getTripColWidthsMap() {
@@ -1400,6 +1438,17 @@ function applyTripColOrderToRow(tr) {
   });
 }
 
+// Fix the table width to the sum of its columns so the browser never
+// spreads leftover space across the other columns.
+function setTripTableWidth(table) {
+  let total = 0;
+  table.querySelectorAll("colgroup col").forEach(c => {
+    total += parseFloat(c.style.width) || c.getBoundingClientRect().width || 0;
+  });
+  table.style.minWidth = "0";
+  table.style.width = Math.max(1, Math.round(total)) + "px";
+}
+
 function applyTripColumnLayout() {
   const table = document.getElementById("tripTable");
   if (!table) return;
@@ -1425,24 +1474,11 @@ function applyTripColumnLayout() {
     });
   }
   table.querySelectorAll("tbody tr").forEach(applyTripColOrderToRow);
+  setTripTableWidth(table);
 }
 
 function displayedDrivers() {
-  const order = tabGet("driver_col_order", []);
-  if (!Array.isArray(order) || !order.length) return drivers.slice();
-  const byId = new Map(drivers.map(d => [d.id, d]));
-  const seen = new Set();
-  const list = [];
-  order.forEach(id => {
-    const d = byId.get(id);
-    if (d && !seen.has(id)) { list.push(d); seen.add(id); }
-  });
-  drivers.forEach(d => { if (!seen.has(d.id)) list.push(d); });
-  return list;
-}
-function saveDriverColOrderFromTable(table) {
-  const ids = [...table.querySelectorAll("thead th")].map(th => th.dataset.driverId).filter(Boolean);
-  tabSet("driver_col_order", ids);
+  return drivers.slice();
 }
 function getDriverWidthMap() {
   const raw = tabGet("driver_col_widths", {});
@@ -1452,104 +1488,6 @@ function getDriverWidthMap() {
     displayedDrivers().forEach((d, i) => { if (raw[i]) map[d.id] = raw[i]; });
   }
   return map;
-}
-
-function reorderTableColumns(table, fromIndex, toIndex) {
-  if (fromIndex === toIndex || fromIndex < 0 || toIndex < 0) return false;
-  const move = (parent) => {
-    if (!parent) return;
-    const kids = [...parent.children];
-    if (fromIndex >= kids.length || toIndex >= kids.length) return;
-    const el = kids[fromIndex];
-    parent.insertBefore(el, kids[toIndex]);
-  };
-  move(table.querySelector("colgroup"));
-  move(table.querySelector("thead tr"));
-  table.querySelectorAll("tbody tr").forEach(move);
-  return true;
-}
-
-function setupColumnDrag(table, onDrop) {
-  if (!table) return;
-  const headRow = table.querySelector("thead tr");
-  if (!headRow) return;
-  headRow.querySelectorAll("th").forEach((th, index) => {
-    if (th.dataset.dragBound === "1") return;
-    th.dataset.dragBound = "1";
-    const nameBtnEl = th.querySelector(".driverNameBtn");
-    if (nameBtnEl && nameBtnEl.dataset.assignBound !== "1") {
-      nameBtnEl.dataset.assignBound = "1";
-      nameBtnEl.addEventListener("click", e => {
-        e.preventDefault();
-        e.stopPropagation();
-        if (th.dataset.justDragged === "1") return;
-        if (th.dataset.driverName) openAssignTripModal(th.dataset.driverName);
-      });
-    }
-    th.addEventListener("pointerdown", e => {
-      if (e.button && e.button !== 0) return;
-      if (e.target.closest(".driverColResizer, .colResizer, .driverNoteInput, textarea, input, select")) return;
-      if (e.target.closest("button") && !e.target.closest(".driverNameBtn")) return;
-      const startX = e.clientX;
-      const startY = e.clientY;
-      const started = Date.now();
-      const from = [...headRow.children].indexOf(th);
-      let dragging = false;
-      let lastTarget = -1;
-      function targetIndex(clientX) {
-        const ths = [...headRow.children];
-        for (let i = 0; i < ths.length; i++) {
-          const r = ths[i].getBoundingClientRect();
-          if (clientX < r.left + r.width / 2) return i;
-        }
-        return ths.length - 1;
-      }
-      function onMove(ev) {
-        const dx = ev.clientX - startX;
-        const dy = ev.clientY - startY;
-        if (!dragging) {
-          if (Math.abs(dx) < 24 || Math.abs(dx) < Math.abs(dy) + 6) return;
-          dragging = true;
-          th.dataset.justDragged = "1";
-          document.body.classList.add("draggingCol");
-          th.classList.add("colDragging");
-          try { th.setPointerCapture(ev.pointerId || e.pointerId); } catch (err) {}
-        }
-        ev.preventDefault();
-        const to = targetIndex(ev.clientX);
-        if (to !== lastTarget) {
-          headRow.querySelectorAll("th").forEach(x => x.classList.remove("colDropTarget"));
-          if (to !== from && headRow.children[to]) headRow.children[to].classList.add("colDropTarget");
-          lastTarget = to;
-        }
-      }
-      function onUp(ev) {
-        document.removeEventListener("pointermove", onMove);
-        document.removeEventListener("pointerup", onUp);
-        document.removeEventListener("pointercancel", onUp);
-        document.body.classList.remove("draggingCol");
-        th.classList.remove("colDragging");
-        headRow.querySelectorAll("th").forEach(x => x.classList.remove("colDropTarget"));
-        const tap = !dragging && Date.now() - started < 500
-          && Math.abs(ev.clientX - startX) < 24 && Math.abs(ev.clientY - startY) < 24;
-        if (dragging) {
-          const to = targetIndex(ev.clientX);
-          if (to !== from) onDrop(from, to);
-          setTimeout(() => { th.dataset.justDragged = ""; }, 250);
-          return;
-        }
-        if (tap && e.target.closest(".driverNameBtn") && th.dataset.driverName) {
-          // click handler also fires on most phones; this covers browsers that swallow click
-          setTimeout(() => {
-            if (th.dataset.justDragged === "1") return;
-          }, 0);
-        }
-      }
-      document.addEventListener("pointermove", onMove, { passive: false });
-      document.addEventListener("pointerup", onUp);
-      document.addEventListener("pointercancel", onUp);
-    });
-  });
 }
 
 function setupPointerResize(handle, onMovePx, onEnd) {
@@ -1598,7 +1536,8 @@ const isHighlighted = trip.highlight === true || (trip.highlight !== false && is
     <td data-col="notes"${isHighlighted ? ' class="outTownNotes"' : ""}><textarea class="notesTextArea" rows="1" placeholder="${escapeHtml(displayNotes)}" title="${escapeHtml(trip.notes || displayNotes)}" onchange="updateTripField('${trip.id}','notes',this.value)">${escapeHtml(trip.notes || "")}</textarea></td>
     <td data-col="name"><textarea class="patientInput patientTextArea" rows="1" onchange="updateTripField('${trip.id}','passenger',this.value)">${escapeHtml(trip.passenger)}</textarea></td>
     <td data-col="details"><div class="tripDetailCell">
-      <textarea class="tripDetailsInput editableTripDetails" rows="1" onchange="updateTripRaw('${trip.id}',this.value)">${escapeHtml(trip.raw)}</textarea>
+      <textarea class="tripDetailsInput editableTripDetails" rows="2" onchange="updateTripRaw('${trip.id}',this.value)">${escapeHtml(trip.raw)}</textarea>
+      <span class="tripAddedAt" title="${escapeHtml(formatAddedAtFull(trip.addedAt))}">${escapeHtml(formatAddedAtShort(trip.addedAt))}</span>
       <div class="tripActionWrap">
         <button type="button" class="tripActionBtn" title="Trip actions" onclick="toggleTripActionMenu(event,'${trip.id}')">▾</button>
         <div id="tripActionMenu_${trip.id}" class="tripActionMenu">
@@ -1697,7 +1636,6 @@ function updateSummaryCountsOnly() {
   }
   const setTxt = (id, val) => { const el = document.getElementById(id); if (el) el.textContent = val; };
   setTxt("totalTrips", total);
-  setTxt("unassignedCount", unassigned);
   setTxt("doneCount", done);
   setTxt("cancelledCount", cancelled);
 }
@@ -1777,10 +1715,12 @@ function createDriverTable() {
     th.dataset.driverId = driver.id;
     th.innerHTML = `
       <div class="driverHeaderCell">
-        <button type="button" class="driverNameBtn" title="Drag to move column · click to assign">${escapeHtml(driver.name)}</button>
+        <button type="button" class="driverNameBtn" title="Click to assign trips">${escapeHtml(driver.name)}</button>
         <textarea class="driverNoteInput popupInput" placeholder="notes"
           oninput="updateDriverNote('${driver.id}',this.value)">${escapeHtml(driver.note || "")}</textarea>
       </div>`;
+    const nameBtn = th.querySelector(".driverNameBtn");
+    if (nameBtn) nameBtn.addEventListener("click", () => openAssignTripModal(driver.name));
     headRow.appendChild(th);
   });
   thead.appendChild(headRow);
@@ -1852,17 +1792,6 @@ function setupResizableDriverTable() {
       });
     }
   });
-  setupColumnDrag(table, (from, to) => {
-    if (!reorderTableColumns(table, from, to)) return;
-    saveDriverColOrderFromTable(table);
-    const map = getDriverWidthMap();
-    cols.forEach(c => {
-      if (c.dataset.driverId) {
-        map[c.dataset.driverId] = Math.round(parseFloat(c.style.width) || c.getBoundingClientRect().width);
-      }
-    });
-    tabSet("driver_col_widths", map);
-  });
 }
 
 function setupDriverRowResizer(wrap, handle) {
@@ -1886,6 +1815,7 @@ function setupDriverRowResizer(wrap, handle) {
 }
 
 function renderAllTrips() {
+  hideTripDetailPopup();
   const list = document.getElementById("allTripsList");
   const frag = document.createDocumentFragment();
   const q = searchQuery.trim();
@@ -1955,7 +1885,7 @@ function renderDrivers() {
   setupResizableDriverTable();
   scrollDriverTripsToBottom();
   board.scrollLeft = prevScrollLeft;
-  // Column drags change the table width without changing the board's size.
+  // Column resizing changes the table width without changing the board's size.
   if (_driverTableObserver) {
     _driverTableObserver.disconnect();
     _driverTableObserver.observe(board);
@@ -1977,7 +1907,6 @@ function render() {
       if (t.pickupStatus === "CANCELLED" || t.returnStatus === "CANCELLED") cancelled++;
     }
     document.getElementById("totalTrips").textContent = total;
-    document.getElementById("unassignedCount").textContent = unassigned;
     document.getElementById("doneCount").textContent = done;
     document.getElementById("cancelledCount").textContent = cancelled;
     renderDrivers();
@@ -2001,26 +1930,31 @@ function setupResizableTable() {
       handle.className = "colResizer";
       handle.title = "Drag edge to resize";
       th.appendChild(handle);
-      let base = 0;
+      // Resizing a column only trades width with the LAST column, so every
+      // other column keeps its width. Resizing the last column changes the
+      // table's total width instead.
+      let base = null;
       setupPointerResize(handle, (dx) => {
+        const colEls = [...table.querySelectorAll("colgroup col")];
         const col = table.querySelector(`colgroup col[data-col="${th.dataset.col}"]`) || cols[i];
-        if (!col) return;
-        if (!base) base = col.getBoundingClientRect().width;
-        col.style.width = Math.max(40, base + dx) + "px";
+        const last = colEls[colEls.length - 1];
+        if (!col || !last) return;
+        if (!base) base = { w: col.getBoundingClientRect().width, lastW: last.getBoundingClientRect().width };
+        if (col === last) {
+          col.style.width = Math.max(40, base.w + dx) + "px";
+        } else {
+          let delta = Math.max(40, base.w + dx) - base.w;
+          if (base.lastW - delta < 40) delta = base.lastW - 40;   // last column keeps a minimum width
+          col.style.width = (base.w + delta) + "px";
+          last.style.width = (base.lastW - delta) + "px";
+        }
+        setTripTableWidth(table);
       }, () => {
-        base = 0;
+        base = null;
         saveTripColWidthsFromTable(table);
+        setTripTableWidth(table);
       });
     }
-  });
-  setupColumnDrag(table, (from, to) => {
-    const order = getTripColOrder();
-    if (from >= order.length || to >= order.length) return;
-    const [moved] = order.splice(from, 1);
-    order.splice(to, 0, moved);
-    setTripColOrder(order);
-    applyTripColumnLayout();
-    saveTripColWidthsFromTable(table);
   });
 }
 
@@ -2824,8 +2758,103 @@ function updateImportCounts() {
     ` | Showing: ${importedDisplayTrips.length}`;
 }
 
+/* ===== Hover popup: shows the full trip details when hovering a Trip Details cell ===== */
+let _tripPopEl = null;
+let _tripPopTd = null;
+let _tripPopRaf = 0;
+
+function getTripPopEl() {
+  if (!_tripPopEl) {
+    _tripPopEl = document.createElement("div");
+    _tripPopEl.id = "tripDetailPopup";
+    _tripPopEl.className = "tripDetailPopup";
+    document.body.appendChild(_tripPopEl);
+  }
+  return _tripPopEl;
+}
+
+function hideTripDetailPopup() {
+  _tripPopTd = null;
+  if (_tripPopEl) _tripPopEl.style.display = "none";
+}
+
+function positionTripDetailPopup(x, y) {
+  const el = getTripPopEl();
+  const gap = 14;
+  const w = el.offsetWidth;
+  const h = el.offsetHeight;
+  let left = x + gap;
+  let top = y + gap;
+  if (left + w > window.innerWidth - 8) left = Math.max(8, x - w - gap);
+  if (top + h > window.innerHeight - 8) top = Math.max(8, y - h - gap);
+  el.style.left = left + "px";
+  el.style.top = top + "px";
+}
+
+function showTripDetailPopup(td, x, y) {
+  const tr = td.closest("tr[data-trip-id]");
+  const t = tr && trips.find(v => v.id === tr.dataset.tripId);
+  if (!t) return;
+  const el = getTripPopEl();
+  el.innerHTML = "";
+  const body = document.createElement("div");
+  body.className = "tripDetailPopupText";
+  body.textContent = t.raw || "(no trip details)";
+  const meta = document.createElement("div");
+  meta.className = "tripDetailPopupMeta";
+  meta.textContent = formatAddedAtFull(t.addedAt);
+  el.appendChild(body);
+  el.appendChild(meta);
+  el.style.display = "block";
+  _tripPopTd = td;
+  positionTripDetailPopup(x, y);
+}
+
+function initTripDetailHover() {
+  const list = document.getElementById("allTripsList");
+  if (!list) return;
+
+  list.addEventListener("mouseover", e => {
+    // No popup over the ▾ actions button/menu
+    if (e.target.closest(".tripActionWrap")) { hideTripDetailPopup(); return; }
+    const td = e.target.closest('td[data-col="details"]');
+    if (!td || td === _tripPopTd) return;
+    // Don't cover the text while the user is editing this cell
+    const ta = td.querySelector("textarea");
+    if (ta && document.activeElement === ta) return;
+    showTripDetailPopup(td, e.clientX, e.clientY);
+  });
+
+  list.addEventListener("mousemove", e => {
+    if (!_tripPopTd || _tripPopRaf) return;
+    const x = e.clientX, y = e.clientY;
+    _tripPopRaf = requestAnimationFrame(() => {
+      _tripPopRaf = 0;
+      if (_tripPopTd) positionTripDetailPopup(x, y);
+    });
+  });
+
+  list.addEventListener("mouseout", e => {
+    if (!_tripPopTd) return;
+    const to = e.relatedTarget;
+    if (to && _tripPopTd.contains(to)) return;
+    hideTripDetailPopup();
+  });
+
+  list.addEventListener("focusin", e => {
+    if (e.target.closest('td[data-col="details"]')) hideTripDetailPopup();
+  });
+
+  // Hide when the page scrolls, but not when the details box itself is scrolled
+  window.addEventListener("scroll", e => {
+    if (e.target && e.target.tagName === "TEXTAREA") return;
+    hideTripDetailPopup();
+  }, true);
+}
+
 // Final initialization
 saveData();
+initTripDetailHover();
 render();
 updateUndoRedoButtons();
 updateClocks();
