@@ -442,7 +442,12 @@ body.resizingCol, body.resizingRow { user-select: none; }
   display: grid; gap: 6px; align-items: center;
   padding: 7px; border-bottom: 1px solid #e5e7eb;
 }
-.driverManageRow { grid-template-columns: 40px 1fr auto auto auto auto; }
+.driverManageRow { grid-template-columns: 72px 36px 1fr 32px 32px auto auto; }
+.driverManageRow .addHomeBtn { background: #16a34a; font-size: 12px; }
+.driverManageRow .removeHomeBtn { background: #64748b; font-size: 12px; }
+.driverManageRow .moveBtn { background: #e2e8f0; color: #111; padding: 4px 0; font-size: 16px; }
+.driverManageRow .moveBtn:disabled { opacity: .3; cursor: default; }
+.driverListTitle { font-size: 13px; font-weight: 800; margin: 10px 0 2px; color: #475569; }
 .historyRow { grid-template-columns: 1fr auto auto; }
 .driverOrder {
   background: #e0f2fe; border-radius: 999px;

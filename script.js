@@ -20,8 +20,6 @@ const DEFAULT_DRIVERS = [
   { name: "Nav", note: "" },
   { name: "Jashan", note: "" },
   { name: "Akash", note: "" },
-  { name: "Nav", note: "" },
-  { name: "Love", note: "" },
   { name: "xxx", note: "" },
   { name: "zzz", note: "" },
   { name: "Love", note: "" },
@@ -32,7 +30,34 @@ const DEFAULT_DRIVERS = [
   { name: "Gurjeet", note: "" },
   { name: "Inder", note: "" },
   { name: "Gurprit", note: "" },
+  { name: "Arvin", note: "" },
 ];
+
+/* Master driver list: saved in this browser, separate from the home page board */
+const MASTER_KEY = "dispatch_master_drivers";
+
+function uniqueNames(names) {
+  const seen = new Set();
+  return names.filter(n => {
+    const key = String(n).toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+}
+function loadMasterDrivers() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(MASTER_KEY));
+    if (Array.isArray(saved)) return saved;
+  } catch (e) {}
+  return uniqueNames(DEFAULT_DRIVERS.map(d => d.name));
+}
+let masterDrivers = loadMasterDrivers();
+
+function saveMasterDrivers() {
+  masterDrivers = uniqueNames(masterDrivers);
+  try { localStorage.setItem(MASTER_KEY, JSON.stringify(masterDrivers)); } catch (e) {}
+}
 
 let TAB_ID = sessionStorage.getItem("dispatch_tab_id");
 if (!TAB_ID) {
@@ -488,8 +513,6 @@ function startRealtimeListeners() {
     trips = cloudTrips;
     if (cloudDrivers.length) {
       drivers = cloudDrivers;
-    } else if (!drivers.length) {
-      drivers = DEFAULT_DRIVERS.map(normalizeDriver);
     }
     saveData();
     render();
@@ -556,11 +579,8 @@ function startRealtimeListeners() {
     const list = snap.docs.map(doc => firestoreToDriver(doc.id, doc.data()));
     if (list.length) {
       drivers = list;
-    } else if (drivers.length) {
-      // Keep local until someone uploads
-    } else {
-      drivers = DEFAULT_DRIVERS.map(normalizeDriver);
     }
+    // Empty cloud list: keep whatever is on this device
     saveData();
     render();
     _applyingRemote = false;
@@ -621,7 +641,8 @@ function snapshotState() {
     // only added/removed — so a shallow copy of the array is enough to
     // make undo/redo of "Save History" / "Delete History" work correctly,
     // without re-serializing every trip inside every saved snapshot.
-    histories: histories.slice()
+    histories: histories.slice(),
+    masterDrivers: masterDrivers.slice()
   };
 }
 
@@ -637,6 +658,10 @@ function restoreState(state) {
   trips = (state.trips || []).map(t => ({ ...t, editing: false }));
   drivers = (state.drivers || DEFAULT_DRIVERS).map(normalizeDriver);
   histories = state.histories || histories;
+  if (state.masterDrivers) {
+    masterDrivers = state.masterDrivers.slice();
+    saveMasterDrivers();
+  }
 }
 
 /**
@@ -978,7 +1003,7 @@ function detectTripRoute(raw) {
   if (pickupCity && dropCity) {
     return pickupCity.toLowerCase() === dropCity.toLowerCase()
       ? `${shortCity(pickupCity)} local`
-      : `${shortCity(pickupCity)} to ${shortCity(dropCity)}`;
+      : `${shortCity(pickupCity)}--${shortCity(dropCity)}`;
   }
   return shortCity(pickupCity || dropCity || "");
 }
@@ -1403,7 +1428,7 @@ function toggleTripActionMenu(e, id) {
 }
 
 
-const TRIP_COL_DEFAULT = ["driver", "status", "pickup", "notes", "name", "details"];
+const TRIP_COL_DEFAULT = ["driver", "status", "pickup", "name", "notes", "details"];
 const TRIP_COL_WIDTH_DEFAULT = { driver: 90, status: 60, pickup: 85, notes: 100, name: 100, details: 720 };
 
 function getTripColOrder() {
@@ -2095,59 +2120,101 @@ function closeModal(id) {
 }
 function nextDriverName() {
   let n = 1;
-  const names = new Set(drivers.map(d => d.name.toLowerCase()));
+  const names = new Set(drivers.map(d => d.name).concat(masterDrivers).map(x => x.toLowerCase()));
   while (names.has(`driver ${n}`)) n++;
   return `Driver ${n}`;
 }
-function addDriverFromModal() {
-  const input = document.getElementById("newDriverName");
-  const name = input.value.trim() || nextDriverName();
+function sameName(a, b) {
+  return String(a).toLowerCase() === String(b).toLowerCase();
+}
+/** Add one driver to the home page (end of the list) */
+function addDriverToHome(name) {
+  if (drivers.some(d => sameName(d.name, name))) return;
   pushUndo();
   const d = { id: makeId(), name, note: "" };
   drivers.push(d);
-  input.value = "";
   saveData();
   cloudUpsertDriver(d, drivers.length - 1);
   renderDriversManager();
   render();
 }
-function renameDriver(id) {
+/** Take one driver off the home page; the name stays in the master list */
+function removeDriverFromHome(id, ask = true) {
   const d = drivers.find(x => x.id === id);
   if (!d) return;
-  const old = d.name;
-  const name = prompt("New driver name?", old);
-  if (!name) return;
+  const stillThere = drivers.some(x => x.id !== id && x.name === d.name);
+  const used = !stillThere && trips.some(t => t.pickupDriver === d.name || t.returnDriver === d.name);
+  if (ask && used && !confirm(`Remove ${d.name} from home page? Assigned trips will become blank.`)) return;
   pushUndo();
-  d.name = name.trim();
-  trips.forEach(t => {
-    if (t.pickupDriver === old) {
-      t.pickupDriver = d.name;
-      cloudUpsertTrip(t);
-    }
-    if (t.returnDriver === old) {
-      t.returnDriver = d.name;
-      cloudUpsertTrip(t);
-    }
-  });
-  saveData();
-  cloudUpsertDriver(d, drivers.findIndex(x => x.id === id));
-  renderDriversManager();
-  render();
-}
-function deleteDriver(id) {
-  const d = drivers.find(x => x.id === id);
-  if (!d) return;
-  if (!confirm(`Delete ${d.name}? Assigned trips will become blank.`)) return;
-  pushUndo();
-  trips.forEach(t => {
-    let changed = false;
-    if (t.pickupDriver === d.name) { t.pickupDriver = ""; changed = true; }
-    if (t.returnDriver === d.name) { t.returnDriver = ""; changed = true; }
-    if (changed) cloudUpsertTrip(t);
-  });
+  if (!stillThere) {
+    trips.forEach(t => {
+      let changed = false;
+      if (t.pickupDriver === d.name) { t.pickupDriver = ""; changed = true; }
+      if (t.returnDriver === d.name) { t.returnDriver = ""; changed = true; }
+      if (changed) { invalidateTripSearch(t); cloudUpsertTrip(t); }
+    });
+  }
   drivers = drivers.filter(x => x.id !== id);
   saveData();
   cloudDeleteDriver(id);
+  renderDriversManager();
+  render();
+}
+/** Delete a name from the master list and from the home page */
+function deleteMasterDriver(name) {
+  if (!confirm(`Delete ${name} from the master list? Assigned trips will become blank.`)) return;
+  pushUndo();
+  masterDrivers = masterDrivers.filter(n => !sameName(n, name));
+  saveMasterDrivers();
+  trips.forEach(t => {
+    let changed = false;
+    if (t.pickupDriver && sameName(t.pickupDriver, name)) { t.pickupDriver = ""; changed = true; }
+    if (t.returnDriver && sameName(t.returnDriver, name)) { t.returnDriver = ""; changed = true; }
+    if (changed) { invalidateTripSearch(t); cloudUpsertTrip(t); }
+  });
+  drivers.filter(d => sameName(d.name, name)).forEach(d => cloudDeleteDriver(d.id));
+  drivers = drivers.filter(d => !sameName(d.name, name));
+  saveData();
+  renderDriversManager();
+  render();
+}
+function addDriverFromModal() {
+  const input = document.getElementById("newDriverName");
+  const name = input.value.trim() || nextDriverName();
+  input.value = "";
+  if (drivers.some(d => sameName(d.name, name))) {
+    alert(name + " is already on the home page.");
+    return;
+  }
+  const known = masterDrivers.find(n => sameName(n, name));
+  if (!known) {
+    masterDrivers.push(name);
+    saveMasterDrivers();
+  }
+  addDriverToHome(known || name);
+}
+function renameDriver(old) {
+  const name = (prompt("New driver name?", old) || "").trim();
+  if (!name || name === old) return;
+  const taken = masterDrivers.concat(drivers.map(d => d.name))
+    .some(n => sameName(n, name) && !sameName(n, old));
+  if (taken) {
+    alert(name + " already exists.");
+    return;
+  }
+  pushUndo();
+  masterDrivers = masterDrivers.map(n => sameName(n, old) ? name : n);
+  saveMasterDrivers();
+  trips.forEach(t => {
+    let changed = false;
+    if (t.pickupDriver === old) { t.pickupDriver = name; changed = true; }
+    if (t.returnDriver === old) { t.returnDriver = name; changed = true; }
+    if (changed) { invalidateTripSearch(t); cloudUpsertTrip(t); }
+  });
+  drivers.forEach((d, i) => {
+    if (d.name === old) { d.name = name; cloudUpsertDriver(d, i); }
+  });
+  saveData();
   renderDriversManager();
   render();
 }
@@ -2186,15 +2253,46 @@ function updateDriverNote(id, value) {
 }
 function renderDriversManager() {
   const box = document.getElementById("driversManager");
-  box.innerHTML = drivers.map((d, i) => `
+  // Any driver on the home page is also kept in the master list
+  drivers.forEach(d => {
+    if (!masterDrivers.some(n => sameName(n, d.name))) masterDrivers.push(d.name);
+  });
+  saveMasterDrivers();
+
+  // Names are passed to the buttons by list position, so apostrophes are safe
+  const onHome = drivers.map((d, i) => {
+    const m = masterDrivers.findIndex(n => sameName(n, d.name));
+    return `
     <div class="driverManageRow">
+      <button class="removeHomeBtn" onclick="removeDriverFromHome('${d.id}')">Remove</button>
       <span class="driverOrder">${i + 1}</span>
       <b>${escapeHtml(d.name)}</b>
-      <button onclick="moveDriver('${d.id}',-1)">↑</button>
-      <button onclick="moveDriver('${d.id}',1)">↓</button>
-      <button class="blueBtn" onclick="renameDriver('${d.id}')">Edit</button>
-      <button class="deleteBtn" onclick="deleteDriver('${d.id}')">Delete</button>
-    </div>`).join("") || `<div class="emptyText">No drivers added.</div>`;
+      <button class="moveBtn" title="Move up" onclick="moveDriver('${d.id}',-1)" ${i === 0 ? "disabled" : ""}>↑</button>
+      <button class="moveBtn" title="Move down" onclick="moveDriver('${d.id}',1)" ${i === drivers.length - 1 ? "disabled" : ""}>↓</button>
+      <button class="blueBtn" onclick="renameDriver(masterDrivers[${m}])">Edit</button>
+      <button class="deleteBtn" onclick="deleteMasterDriver(masterDrivers[${m}])">Delete</button>
+    </div>`;
+  }).join("");
+
+  const notOnHome = masterDrivers.map((name, m) => {
+    if (drivers.some(d => sameName(d.name, name))) return "";
+    return `
+    <div class="driverManageRow">
+      <button class="addHomeBtn" onclick="addDriverToHome(masterDrivers[${m}])">+ Add</button>
+      <span></span>
+      <b>${escapeHtml(name)}</b>
+      <span></span>
+      <span></span>
+      <button class="blueBtn" onclick="renameDriver(masterDrivers[${m}])">Edit</button>
+      <button class="deleteBtn" onclick="deleteMasterDriver(masterDrivers[${m}])">Delete</button>
+    </div>`;
+  }).join("");
+
+  box.innerHTML =
+    `<div class="driverListTitle">On home page (${drivers.length})</div>` +
+    (onHome || `<div class="emptyText">No drivers on home page.</div>`) +
+    `<div class="driverListTitle">Not on home page</div>` +
+    (notOnHome || `<div class="emptyText">All drivers are on the home page.</div>`);
 }
 
 /* History */
